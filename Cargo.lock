@@ -705,10 +705,13 @@ name = "dekopon-mail-provider"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "dekopon-core",
  "dekopon-provider-sdk",
  "dekopon-provider-sdk-testkit",
  "schemars",
  "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
