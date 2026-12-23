@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: dekopon-agents/provider-workflows/.github/workflows/ci.yml@main
+
+  measure:
+    needs: ci
+    uses: dekopon-agents/provider-workflows/.github/workflows/size-measure.yml@main
+    with:
+      kind: provider
