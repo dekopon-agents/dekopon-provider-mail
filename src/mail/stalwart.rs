@@ -204,10 +204,10 @@ fn answered<T: DeserializeOwned>(response: &Response) -> Result<T, LookError> {
 }
 
 /// A look-up before the one request that sends, or marks as read, has changed nothing.
-fn nothing_yet(error: LookError) -> Unavailable {
+fn nothing_yet(error: LookError) -> LookError {
     match error {
-        LookError::Unavailable(error) => error,
-        LookError::Lost(lost) => Unavailable::Unanswered(lost),
+        LookError::Unavailable(error) => error.into(),
+        LookError::Lost(lost) => Unavailable::Unanswered(lost).into(),
     }
 }
 
@@ -239,7 +239,9 @@ impl Mailbox for Stalwart<'_> {
             delivered,
             smtp_reply,
         } = answers
-            .take::<Found<Submission>>("2")?
+            .answer::<Found<Submission>>("2")?
+            // The mail may have gone by now, whatever kept the server from saying.
+            .map_err(Lost::Problem)?
             .list
             .into_iter()
             .flat_map(|submission| submission.delivery_status.into_values())
@@ -341,9 +343,14 @@ impl Mailbox for Stalwart<'_> {
                 } }),
             ),
         ])?;
-        let Found { list: folders } = answers.take::<Found<Folder>>("0")?;
+        // The same request marks the mail read, so a refusal of these two may still have hidden it
+        // from the listing.
+        let Found { list: folders } = answers
+            .answer::<Found<Folder>>("0")?
+            .map_err(Lost::Problem)?;
         let mail = answers
-            .take::<Found<Mail>>("1")?
+            .answer::<Found<Mail>>("1")?
+            .map_err(Lost::Problem)?
             .list
             .into_iter()
             .next()
@@ -368,11 +375,13 @@ impl Mailbox for Stalwart<'_> {
         Ok(Message {
             from: self.sender(from, &account),
             sent: received_at,
+            // An image shown between the lines is listed here too, and has no text to give.
             text: text_body
                 .into_iter()
-                .filter_map(|part| body_values.remove(&part.part_id?))
-                .map(|BodyValue { value }| value)
-                .collect(),
+                .filter(|part| part.media_type.starts_with("text/"))
+                .map(|part| Some(body_values.remove(&part.part_id?)?.value))
+                .collect::<Option<_>>()
+                .ok_or(Lost::Incomplete)?,
         })
     }
 
@@ -414,22 +423,29 @@ struct Answers {
 }
 
 impl Answers {
-    fn take<T: DeserializeOwned>(&mut self, id: &str) -> Result<T, LookError> {
+    /// What the server said to one call, or why it refused that call.
+    fn answer<T: DeserializeOwned>(&mut self, id: &str) -> Result<Result<T, Problem>, Lost> {
         let at = self
             .method_responses
             .iter()
             .position(|(_, _, answers)| answers == id)
             .ok_or(Lost::Unsaid)?;
         let (name, answer, _) = self.method_responses.swap_remove(at);
-        if name != "error" {
-            return Ok(serde_json::from_value(answer).map_err(Lost::from)?);
-        }
-        let problem: Problem = serde_json::from_value(answer).map_err(Lost::from)?;
-        // `serverFail` and its kin come from a failure on the way. The rest are refusals.
-        Err(if problem.kind.starts_with("server") {
-            Lost::Problem(problem).into()
+        Ok(if name == "error" {
+            Err(serde_json::from_value(answer)?)
         } else {
-            Unavailable::Problem(problem).into()
+            Ok(serde_json::from_value(answer)?)
+        })
+    }
+
+    fn take<T: DeserializeOwned>(&mut self, id: &str) -> Result<T, LookError> {
+        self.answer(id)?.map_err(|problem| {
+            // `serverFail` and its kin come from a failure on the way. The rest are refusals.
+            if problem.kind.starts_with("server") {
+                Lost::Problem(problem).into()
+            } else {
+                Unavailable::Problem(problem).into()
+            }
         })
     }
 }
@@ -520,6 +536,8 @@ struct Mail {
 #[serde(rename_all = "camelCase")]
 struct Part {
     part_id: Option<String>,
+    #[serde(rename = "type")]
+    media_type: String,
 }
 
 #[derive(Deserialize)]

@@ -308,7 +308,7 @@ fn a_send_says_what_the_server_says_became_of_it() {
                 no_draft,
                 ("EmailSubmission/get", json!({ "list": [] })),
             ]),
-            "nothing was sent to reviewer: the mail server answered overQuota: Too many.\n"
+            "nothing was sent to reviewer: the mail server answered overQuota: Too many\n"
                 .to_owned(),
         ),
         (
@@ -334,6 +334,15 @@ fn a_send_says_what_the_server_says_became_of_it() {
                 ("EmailSubmission/get", json!({ "list": [] })),
             ]),
             maybe("the mail server did not say what became of it"),
+        ),
+        // It took the mail, and refuses only to say what became of it.
+        (
+            answers(&[
+                drafted(),
+                submitted(),
+                ("error", json!({ "type": "forbidden", "description": "Not yours." })),
+            ]),
+            maybe("the mail server answered forbidden: Not yours"),
         ),
         (
             answers(&[drafted()]),
@@ -407,15 +416,17 @@ fn a_send_that_could_not_look_up_its_account_was_not_sent() {
 
 #[test]
 fn a_send_the_broker_refuses_points_to_who() {
-    let host = scripted(vec![
-        planner(),
-        looked_up(),
-        Err(failed(HttpErrorCode::Denied)),
-    ]);
-    assert_eq!(
-        refused(host.native(PLANNER, &SEND)),
-        "nothing was sent to reviewer; `mail who` lists who you can write to\n"
-    );
+    let denied = || Err(failed(HttpErrorCode::Denied));
+    for script in [
+        vec![denied()],
+        vec![planner(), denied()],
+        vec![planner(), looked_up(), denied()],
+    ] {
+        assert_eq!(
+            refused(scripted(script).native(PLANNER, &SEND)),
+            "nothing was sent to reviewer; `mail who` lists who you can write to\n"
+        );
+    }
 }
 
 fn sent(words: &[&str]) -> (String, Request) {
@@ -562,7 +573,8 @@ fn a_read_that_marks_nothing_says_so_and_a_failed_look_is_safe_to_repeat() {
     let mail = json!({
         "from": [{ "email": "reviewer@alice.agents.example.test" }],
         "receivedAt": "2026-01-02T03:04:05Z", "mailboxIds": { "a": true },
-        "textBody": [{ "partId": "0" }], "bodyValues": { "0": { "value": "hi" } },
+        "textBody": [{ "partId": "0", "type": "text/plain" }],
+        "bodyValues": { "0": { "value": "hi" } },
     });
     let marked = json!({ "notUpdated": { "e": { "type": "forbidden" } } });
     let failing = || ("error", json!({ "type": "serverFail" }));
@@ -582,6 +594,16 @@ fn a_read_that_marks_nothing_says_so_and_a_failed_look_is_safe_to_repeat() {
             answers(&[folders(), failing(), failing()]),
             "the mail server answered serverFail, and `mail list` may no longer show mail e; run `mail read e` again, which is safe\n",
         ),
+        // It marked the mail, and refuses only to show it.
+        (
+            read,
+            answers(&[
+                folders(),
+                ("error", json!({ "type": "forbidden" })),
+                ("Email/set", json!({ "updated": { "e": null } })),
+            ]),
+            "the mail server answered forbidden, and `mail list` may no longer show mail e; run `mail read e` again, which is safe\n",
+        ),
         (
             &["list"],
             answers(&[failing(), failing()]),
@@ -595,6 +617,45 @@ fn a_read_that_marks_nothing_says_so_and_a_failed_look_is_safe_to_repeat() {
     ] {
         let host = scripted(vec![planner(), last]);
         assert_eq!(refused(host.built(PLANNER, words)), said);
+    }
+}
+
+#[test]
+fn a_read_shows_the_whole_text_or_says_that_some_is_missing() {
+    let text = |id: Value| json!({ "partId": id, "type": "text/plain" });
+    let image = json!({ "partId": "9", "type": "image/png" });
+    let both = json!({ "1": { "value": "One. " }, "2": { "value": "Two." } });
+    let one = json!({ "1": { "value": "One. " } });
+    let whole = "from reviewer, sent 2026-01-02T03:04:05Z\n\nOne. Two.\n\nTo answer: mail send reviewer \"...\" (`mail who` shows whether you can)\n";
+    let part = "the mail server left out part of the text, and `mail list` may no longer show mail e; run `mail read e` again, which is safe\n";
+    for (parts, values, said) in [
+        (
+            vec![text(json!("1")), image, text(json!("2"))],
+            &both,
+            Ok(whole),
+        ),
+        (vec![text(json!("1")), text(json!("2"))], &one, Err(part)),
+        (vec![text(json!("1")), text(Value::Null)], &both, Err(part)),
+        (vec![text(json!("1"))], &json!({}), Err(part)),
+    ] {
+        let mail = json!({
+            "from": [{ "email": "reviewer@alice.agents.example.test" }],
+            "receivedAt": "2026-01-02T03:04:05Z", "mailboxIds": { "a": true },
+            "textBody": parts, "bodyValues": values,
+        });
+        let host = scripted(vec![
+            planner(),
+            answers(&[
+                folders(),
+                ("Email/get", json!({ "list": [mail] })),
+                ("Email/set", json!({ "updated": { "e": null } })),
+            ]),
+        ]);
+        let printed = host.built(PLANNER, &["read", "e"]);
+        match said {
+            Ok(said) => assert_eq!(done(printed), said),
+            Err(said) => assert_eq!(refused(printed), said),
+        }
     }
 }
 

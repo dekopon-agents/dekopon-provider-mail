@@ -275,7 +275,8 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "the mail server answered {}", self.kind)?;
         match &self.description {
-            Some(description) => write!(f, ": {description}"),
+            // More words can follow.
+            Some(description) => write!(f, ": {}", description.trim_end_matches('.')),
             None => Ok(()),
         }
     }
@@ -332,6 +333,8 @@ pub enum Lost {
     Problem(Problem),
     #[error("the mail server did not say what became of it")]
     Unsaid,
+    #[error("the mail server left out part of the text")]
+    Incomplete,
 }
 
 impl From<LookError> for SendError {

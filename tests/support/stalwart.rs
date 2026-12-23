@@ -37,8 +37,9 @@ impl Server {
             .unwrap()
             .port();
         let password = format!("{:016x}", RandomState::new().hash_one(port));
-        let folder =
-            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("stalwart-{password}"));
+        // The server is given this path as an argument, which every process here can read.
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("stalwart-{}-{port}", std::process::id()));
         fs::create_dir_all(folder.join("data")).unwrap();
         let mut server = Self {
             folder,
@@ -277,7 +278,17 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop();
-        if !std::thread::panicking() {
+        if std::thread::panicking() {
+            // A second panic would hide the first.
+            let log = fs::read_to_string(self.folder.join("log"));
+            eprintln!(
+                "Stalwart's log: {}",
+                log.unwrap_or_else(|error| error.to_string())
+            );
+            if let Err(error) = fs::remove_dir_all(&self.folder) {
+                eprintln!("{} is left behind: {error}", self.folder.display());
+            }
+        } else {
             fs::remove_dir_all(&self.folder).unwrap();
         }
     }

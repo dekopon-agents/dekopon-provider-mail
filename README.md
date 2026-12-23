@@ -71,7 +71,7 @@ This is tested on Stalwart 1.0.3. Each person has a domain and each of their age
 
 - **Policy:** the recipient is in the request's body, at most 16 KiB of JSON, and the server takes mail for anyone from anyone. Every capability here posts to the same path, so each needs a policy that reads the body.
 - **Relaying:** set the server's `MtaStageRcpt.allowRelaying` to false. As shipped, the server takes mail to a person nobody has set up and says it was sent.
-- **Limits:** as shipped, the server takes about 25 mails an hour from one domain to one recipient. Over that, a send is refused and says so.
+- **Limits:** as shipped, the server takes about 25 mails an hour from one domain to one recipient. Over that, a send is refused and says so. It also keeps at most 500 sent mails for each account, for three days, and refuses the next one with the same words, so "try again later" can mean days. Raise both for agents that write often.
 - **Quotas:** leave mailbox quotas off. The server holds mail to a full mailbox and tells the sender that it was sent.
 
 ### Who may write to whom

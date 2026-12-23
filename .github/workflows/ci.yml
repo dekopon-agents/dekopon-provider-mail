@@ -39,6 +39,8 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --output stalwart.tar.gz "$RELEASE"
           sha256sum --check --strict <<<"$SHA256  stalwart.tar.gz"
           tar --extract --gzip --file stalwart.tar.gz stalwart
+          # The archive stores it without the execute bit.
+          chmod 700 stalwart
 
       - name: Restore the cargo cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
