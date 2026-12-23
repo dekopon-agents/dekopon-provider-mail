@@ -13,6 +13,42 @@ jobs:
   ci:
     uses: dekopon-agents/provider-workflows/.github/workflows/ci.yml@main
 
+  mail-server:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE: https://github.com/stalwartlabs/stalwart/releases/download/v1.0.3/stalwart-x86_64-unknown-linux-gnu.tar.gz
+      SHA256: 8ae481ff410cd09dd53d7f49f528dcad35d90b4b2ffb0c49c9ae23aaf43c4831
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download the component this run built
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mail-provider.wasm
+          path: ${{ runner.temp }}/component
+
+      - name: Download the pinned mail server
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stalwart"
+          cd "$RUNNER_TEMP/stalwart"
+          curl --fail --silent --show-error --location --retry 3 --output stalwart.tar.gz "$RELEASE"
+          sha256sum --check --strict <<<"$SHA256  stalwart.tar.gz"
+          tar --extract --gzip --file stalwart.tar.gz stalwart
+
+      - name: Restore the cargo cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Run the store contract on the mail server
+        env:
+          DEKOPON_PROVIDER_COMPONENT: ${{ runner.temp }}/component/mail-provider.wasm
+          STALWART_BIN: ${{ runner.temp }}/stalwart/stalwart
+        run: cargo test --locked -- --ignored
+
   measure:
     needs: ci
     uses: dekopon-agents/provider-workflows/.github/workflows/size-measure.yml@main

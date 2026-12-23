@@ -19,7 +19,7 @@ pub struct Reachable {
 pub fn ask(
     http: &Http,
     gateway: &Base,
-    mailbox: &impl Mailbox,
+    mailbox: &dyn Mailbox,
 ) -> Result<Vec<Reachable>, LookError> {
     let Sends {
         same_person,
