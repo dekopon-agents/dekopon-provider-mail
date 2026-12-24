@@ -1,13 +1,11 @@
 use std::fmt::Display;
 
-use dekopon_provider_sdk::provider::{
-    Http, HttpErrorCode, Request, Response, endpoint::Base, method,
-};
+use dekopon_provider_sdk::provider::{Http, Request, Response, endpoint::Base, method};
 use serde_json::json;
 
 use super::{
-    Correspondent, Envelope, LookError, Lost, Mailbox, Message, MessageId, Post, ReadError,
-    SendError, Sends, Sent, Text, Unavailable, call,
+    Answerer, Correspondent, LookError, Lost, Mailbox, Message, MessageId, Post, ReadError,
+    SendError, Sends, Sent, Text, Unavailable, Unread, call,
 };
 
 /// Mail kept by the gateway, over its control API.
@@ -38,6 +36,7 @@ pub fn refused(response: Response) -> LookError {
         // The gateway answers these when it did nothing. Any other status comes from something in
         // between, and the gateway may have acted.
         status @ (400 | 401 | 403 | 404 | 409 | 503) => Unavailable::Refused {
+            by: Answerer::Gateway,
             status,
             reason: String::from_utf8_lossy(&response.body).into_owned(),
         }
@@ -53,12 +52,7 @@ impl Mailbox for Gateway<'_> {
             Correspondent::Across(..) => SEND_ACROSS,
         };
         let request = self.post(route, to, text.as_str())?.request()?;
-        let response = call(self.http, request).map_err(|error| match error {
-            LookError::Unavailable(Unavailable::NotSent(HttpErrorCode::Denied)) => {
-                SendError::Denied
-            }
-            other => other.into(),
-        })?;
+        let response = call(self.http, request)?;
         match response.status {
             200 => Ok(Sent::Stored),
             404 => Err(SendError::NoReader),
@@ -67,14 +61,22 @@ impl Mailbox for Gateway<'_> {
         }
     }
 
-    fn unread(&self) -> Result<Vec<Envelope>, LookError> {
+    fn unread(&self) -> Result<Unread, LookError> {
         let url = self.origin.join("/v1/mail").map_err(Unavailable::from)?;
         let request = Request::new(method::GET, url).map_err(Unavailable::from)?;
         let response = call(self.http, request)?;
         match response.status {
-            200 => Ok(serde_json::from_slice(&response.body).map_err(Lost::from)?),
+            // The gateway keeps no more unread mail for an agent than it lists.
+            200 => Ok(Unread {
+                oldest: serde_json::from_slice(&response.body).map_err(Lost::from)?,
+                more: 0,
+            }),
             _ => Err(refused(response)),
         }
+    }
+
+    fn count(&self) -> Result<usize, LookError> {
+        Ok(self.unread()?.oldest.len())
     }
 
     fn read(&self, id: &MessageId) -> Result<Message, ReadError> {
@@ -92,10 +94,10 @@ impl Mailbox for Gateway<'_> {
     }
 
     fn sends(&self) -> Result<Sends, Unavailable> {
-        const TEXT: &str = "hello";
+        let text = Text::sample();
         Ok(Sends {
-            same_person: self.post(SEND, "{agent}", TEXT)?,
-            across: self.post(SEND_ACROSS, "{agent}@{person}", TEXT)?,
+            same_person: self.post(SEND, "{agent}", text.as_str())?,
+            across: self.post(SEND_ACROSS, "{agent}@{person}", text.as_str())?,
         })
     }
 }

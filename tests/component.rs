@@ -4,30 +4,26 @@
 mod contract;
 #[path = "support/gateway.rs"]
 mod gateway;
+#[path = "support/host.rs"]
+mod host;
+mod mail_server;
+#[path = "support/stalwart.rs"]
+mod stalwart;
 
-use std::{cell::RefCell, io, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 use contract::{BOBS, Mail, PLANNER, Printed, REVIEWER, conforms, done, list, refused};
 use dekopon_mail_provider::MailProvider;
 use dekopon_provider_sdk::{
-    CommandRunOutcome, EffectKind,
-    provider::{
-        self, HttpError, HttpErrorCode, NativeStdio, Port, Request, Response, StreamedRequest,
-        StreamedResponse,
-    },
+    EffectKind,
+    provider::{self, HttpErrorCode},
 };
-use dekopon_provider_sdk_testkit::{ConformanceError, Harness, conformance};
+use dekopon_provider_sdk_testkit::{ConformanceError, conformance};
 use gateway::{Gateway, ORIGIN};
+use host::{Exchange, Host, component, parse};
 use serde_json::{Value, json};
 
-fn component() -> PathBuf {
-    std::env::var_os("DEKOPON_PROVIDER_COMPONENT")
-        .expect("DEKOPON_PROVIDER_COMPONENT must point at a freshly built component")
-        .into()
-}
-
 type Shared = Rc<RefCell<Gateway>>;
-type Exchange = (Request, Result<Response, HttpError>);
 
 fn shared(gateway: Gateway) -> Shared {
     Rc::new(RefCell::new(gateway))
@@ -41,144 +37,29 @@ fn everyone() -> Shared {
     ]))
 }
 
-/// The host a provider sees when it runs natively, with the stand-in behind it.
-struct Host {
-    gateway: Shared,
-    caller: (String, String),
-    capability: String,
-    exchanges: Rc<RefCell<Vec<Exchange>>>,
-}
-
-impl Port for Host {
-    fn now_unix_millis(&mut self) -> u64 {
-        panic!("mail reads no clock")
-    }
-    fn now_nanos(&mut self) -> u64 {
-        panic!("mail reads no clock")
-    }
-    fn fill_random(&mut self, _: &mut [u8]) {
-        panic!("mail uses no entropy")
-    }
-    fn settings(&mut self) -> Option<String> {
-        Some(json!({ "origin": ORIGIN }).to_string())
-    }
-    fn send(&mut self, request: Request) -> Result<Response, HttpError> {
-        let caller = (&*self.caller.0, &*self.caller.1);
-        let answer = self
-            .gateway
-            .borrow_mut()
-            .answer(caller, &self.capability, request.clone());
-        self.exchanges.borrow_mut().push((request, answer.clone()));
-        answer
-    }
-    fn stream(&mut self, _: StreamedRequest<'_>) -> Result<StreamedResponse, HttpError> {
-        panic!("mail streams nothing")
-    }
-}
-
-#[derive(Clone, Default)]
-struct Captured(Rc<RefCell<Vec<u8>>>);
-
-impl io::Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.borrow_mut().write(bytes)
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+fn host(gateway: &Shared) -> Host {
+    let gateway = Rc::clone(gateway);
+    Host::new(
+        json!({ "origin": ORIGIN }),
+        move |caller, capability, request| gateway.borrow_mut().answer(caller, capability, request),
+    )
 }
 
 fn invoke(
     gateway: &Shared,
-    (agent, person): (&str, &str),
+    who: (&str, &str),
     capability: &str,
     input: &Value,
 ) -> (Printed, Vec<Exchange>) {
-    let exchanges = Rc::new(RefCell::new(Vec::new()));
-    let host = Host {
-        gateway: Rc::clone(gateway),
-        caller: (agent.to_owned(), person.to_owned()),
-        capability: capability.to_owned(),
-        exchanges: Rc::clone(&exchanges),
-    };
-    let stdout = Captured::default();
-    let stdio = NativeStdio {
-        stdin: None,
-        stdout: Box::new(stdout.clone()),
-    };
-    let exit = provider::with_port(host, || {
-        provider::invoke_native::<MailProvider>(capability, &input.to_string(), stdio)
-    });
-    let printed = Printed {
-        status: exit.status,
-        stdout: String::from_utf8(stdout.0.take()).unwrap(),
-        stderr: exit.stderr,
-    };
-    (printed, exchanges.take())
+    host(gateway).invoke(who, capability, input)
 }
 
-/// Replays the exchange to the built component, which must send the same request and print the same.
-fn invoke_component(capability: &str, input: Value, exchanges: Vec<Exchange>) -> Printed {
-    let exchanges: Vec<_> = exchanges
-        .into_iter()
-        .map(|(mut request, answer)| {
-            request.uri = request.uri.strip_prefix(ORIGIN).unwrap().to_owned();
-            (request, answer.expect("an answer to replay"))
-        })
-        .collect();
-    let output = Harness::<MailProvider>::get(component())
-        .http_sequence(ORIGIN.strip_prefix("https://").unwrap(), exchanges)
-        .settings(json!({ "origin": ORIGIN }))
-        .call(capability, input)
-        .unwrap();
-    Printed {
-        status: output.status,
-        stdout: String::from_utf8(output.stdout).unwrap(),
-        stderr: output.stderr,
-    }
-}
-
-fn parse(words: &[&str], stdin_piped: bool) -> Result<(String, Value), Printed> {
-    let words: Vec<String> = words.iter().map(|&word| word.to_owned()).collect();
-    match provider::command::<MailProvider>(&words, stdin_piped) {
-        CommandRunOutcome::Proposed {
-            capability, input, ..
-        } => Ok((capability.to_string(), input)),
-        CommandRunOutcome::Rendered {
-            stdout,
-            stderr,
-            status,
-        } => Err(Printed {
-            status,
-            stdout,
-            stderr,
-        }),
-        CommandRunOutcome::Failed { error } => Err(Printed {
-            status: 2,
-            stdout: String::new(),
-            stderr: error.message,
-        }),
-    }
-}
-
-/// `mail` on the built component.
 fn built(gateway: &Shared, who: (&str, &str), words: &[&str]) -> Printed {
-    let (capability, input) = match parse(words, false) {
-        Ok(proposed) => proposed,
-        Err(printed) => return printed,
-    };
-    let (native, exchanges) = invoke(gateway, who, &capability, &input);
-    let printed = invoke_component(&capability, input, exchanges);
-    assert_eq!(printed, native, "{words:?}");
-    printed
+    host(gateway).built(who, words)
 }
 
-/// `mail` without the component, for the failures of a host that the harness can't replay.
 fn native(gateway: &Shared, who: (&str, &str), words: &[&str]) -> Printed {
-    match parse(words, false) {
-        Ok((capability, input)) => invoke(gateway, who, &capability, &input).0,
-        Err(printed) => printed,
-    }
+    host(gateway).native(who, words)
 }
 
 fn paths(gateway: &Shared) -> Vec<String> {
@@ -226,6 +107,7 @@ fn each_command_is_one_capability_and_a_person_in_the_name_makes_it_another() {
     for (words, capability, input) in [
         (vec!["who"], "mail.who", json!({})),
         (vec!["list"], "mail.list", json!({})),
+        (vec!["list", "--count"], "mail.list", json!({"count": true})),
         (vec!["read", "17"], "mail.read", json!({"id": "17"})),
         (
             vec!["send", "reviewer", "hi"],
@@ -306,7 +188,7 @@ fn nothing_that_could_change_the_path_is_sent() {
     for (capability, input) in inputs {
         let (native, exchanges) = invoke(&gateway, PLANNER, capability, &input);
         assert!(exchanges.is_empty(), "{capability} {input}");
-        let printed = invoke_component(capability, input.clone(), exchanges);
+        let printed = host(&gateway).invoke_component(capability, input.clone(), exchanges);
         assert_eq!(printed, native);
         assert_eq!(printed.status, 2, "{capability} {input}");
     }
@@ -404,11 +286,13 @@ fn a_lost_answer_to_anything_else_says_to_run_it_again_which_works() {
         for (words, last) in [
             (vec!["who"], "planner"),
             (vec!["list"], "urgent"),
+            (vec!["list", "--count"], "1\n"),
             (vec!["read", "1"], "urgent"),
         ] {
             gateway.borrow_mut().loses = Some(code);
             let reason = refused(native(&gateway, REVIEWER, &words));
-            let again = format!("run `mail {}` again, which is safe", words.join(" "));
+            let command = words.join(" ").replace(" --count", "");
+            let again = format!("run `mail {command}` again, which is safe");
             assert!(reason.contains(&again), "{reason}");
             assert!(reason.contains(code.as_str()), "{reason}");
             gateway.borrow_mut().loses = None;
@@ -577,6 +461,11 @@ fn the_first_help_page_is_small_and_says_what_mail_costs_and_gives() {
     for verb in ["who", "send", "list", "read"] {
         assert!(page.contains(&format!("\n  {verb}  ")), "{verb}: {page}");
     }
+}
+
+#[test]
+fn the_list_page_offers_the_count() {
+    assert!(help(&["list", "--help"]).contains("--count  Print only how many mails are unread"));
 }
 
 #[test]

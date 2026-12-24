@@ -7,6 +7,8 @@ use dekopon_provider_sdk::provider::{HttpError, HttpErrorCode, Request, Response
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::host::failed;
+
 pub const ORIGIN: &str = "https://gateway.example";
 
 type Address = (String, String);
@@ -109,10 +111,6 @@ impl Gateway {
         capability: &str,
         request: Request,
     ) -> Result<Response, HttpError> {
-        let failed = |code: HttpErrorCode| HttpError {
-            code,
-            message: "scripted".to_owned(),
-        };
         if !(self.allows)(capability, &request) {
             return Err(failed(HttpErrorCode::Denied));
         }

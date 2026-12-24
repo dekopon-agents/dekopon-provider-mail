@@ -1,6 +1,11 @@
 //! What every mail store must do, seen the way an agent sees it: through the `mail` command.
 //! It knows no store, so a store passes it by being behind the command.
 
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Printed {
     pub status: u8,
@@ -55,11 +60,30 @@ pub fn list(mail: Mail, who: (&str, &str)) -> Vec<Listed> {
         .collect()
 }
 
+/// The listing once this many mails are in it: a store may deliver a moment after it takes a mail.
+pub fn arrived(mail: Mail, who: (&str, &str), count: usize) -> Vec<Listed> {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let listed = list(mail, who);
+        if listed.len() >= count || Instant::now() > until {
+            assert_eq!(listed.len(), count, "{listed:?}");
+            return listed;
+        }
+        sleep(Duration::from_millis(50));
+    }
+}
+
+/// What `mail list --count` prints, for the gateway to read.
+fn count(mail: Mail, who: (&str, &str)) -> String {
+    done(mail(who, &["list", "--count"]))
+}
+
 /// Four mailboxes' worth of behaviour. Each agent here has an empty mailbox, and the store's policy
 /// lets it write to every other.
 pub fn conforms(mail: Mail) {
     for reader in [PLANNER, REVIEWER, BOBS] {
         assert_eq!(list(mail, reader), []);
+        assert_eq!(count(mail, reader), "0\n");
     }
 
     let bodies = [
@@ -72,8 +96,8 @@ pub fn conforms(mail: Mail) {
         done(mail(PLANNER, &["send", "reviewer", body]));
     }
 
-    let unread = list(mail, REVIEWER);
-    assert_eq!(unread.len(), bodies.len());
+    let unread = arrived(mail, REVIEWER, bodies.len());
+    assert_eq!(count(mail, REVIEWER), "4\n");
     assert!(unread.iter().all(|listed| listed.from == "planner"));
     assert_eq!(unread[0].subject, "Which release?");
     assert_eq!(unread[1].subject, "From now on: été ✓");
@@ -94,17 +118,18 @@ pub fn conforms(mail: Mail) {
                 listed.sent
             )
         );
-        assert_eq!(list(mail, REVIEWER), unread[index + 1..]);
+        let rest = &unread[index + 1..];
+        assert_eq!(list(mail, REVIEWER), rest);
+        assert_eq!(count(mail, REVIEWER), format!("{}\n", rest.len()));
         assert_eq!(done(mail(REVIEWER, &["read", &listed.id])), read);
     }
     refused(mail(REVIEWER, &["read", "9999999"]));
 
     done(mail(PLANNER, &["send", "reviewer@bob", "Across."]));
-    let across = list(mail, BOBS);
-    assert_eq!(across.len(), 1);
+    let across = arrived(mail, BOBS, 1);
     assert_eq!(across[0].from, "planner@alice");
     done(mail(BOBS, &["send", &across[0].from, "Back."]));
-    assert_eq!(list(mail, PLANNER)[0].from, "reviewer@bob");
+    assert_eq!(arrived(mail, PLANNER, 1)[0].from, "reviewer@bob");
 
     for nobody in ["nobody", "nobody@bob", "planner@nobody"] {
         let reason = refused(mail(PLANNER, &["send", nobody, "hello"]));
