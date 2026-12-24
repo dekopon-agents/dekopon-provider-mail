@@ -84,7 +84,12 @@ impl Mailbox for Gateway<'_> {
             .origin
             .join(&format!("/v1/mail/read/{id}"))
             .map_err(Unavailable::from)?;
-        let request = Request::new(method::POST, url).map_err(Unavailable::from)?;
+        // The broker signs a POST only with a JSON object in it.
+        let request = Post {
+            url,
+            body: json!({}).to_string(),
+        }
+        .request()?;
         let response = call(self.http, request)?;
         match response.status {
             200 => Ok(serde_json::from_slice(&response.body).map_err(Lost::from)?),
