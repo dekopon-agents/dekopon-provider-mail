@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1] - 2026-12-24
+
+### Fixed
+
+- With the gateway's store, `mail read` opens the mail and marks it read. The broker refused it before, because the request had no JSON body.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

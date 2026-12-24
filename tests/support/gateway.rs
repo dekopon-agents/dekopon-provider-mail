@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use dekopon_provider_sdk::provider::{HttpError, HttpErrorCode, Request, Response};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::host::failed;
 
@@ -88,6 +88,19 @@ fn json(value: &Value) -> Response {
     text(200, value.to_string())
 }
 
+/// The broker signs a request other than a GET only if its body is a JSON object and says so.
+fn signable(request: &Request) -> bool {
+    let types: Vec<_> = request
+        .headers
+        .iter()
+        .filter(|header| header.name.eq_ignore_ascii_case("content-type"))
+        .map(|header| header.value.as_slice())
+        .collect();
+    request.method == "GET"
+        || (types == [b"application/json"]
+            && serde_json::from_slice::<Map<String, Value>>(&request.body).is_ok())
+}
+
 impl Gateway {
     pub fn read_by(readers: &[((&str, &str), Option<&'static str>)]) -> Self {
         Self {
@@ -111,7 +124,7 @@ impl Gateway {
         capability: &str,
         request: Request,
     ) -> Result<Response, HttpError> {
-        if !(self.allows)(capability, &request) {
+        if !signable(&request) || !(self.allows)(capability, &request) {
             return Err(failed(HttpErrorCode::Denied));
         }
         if let Some(code) = self.fails {
