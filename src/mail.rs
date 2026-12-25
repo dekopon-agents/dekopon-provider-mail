@@ -1,5 +1,4 @@
 mod gateway;
-mod stalwart;
 
 use std::{fmt, str::FromStr};
 
@@ -12,24 +11,6 @@ use serde_json::json;
 use thiserror::Error;
 
 pub use gateway::{Gateway, refused};
-pub use stalwart::Stalwart;
-
-/// Where mail is kept. A store learns who is calling from the credential the broker adds, so no
-/// method takes a sender or a mailbox.
-pub trait Mailbox {
-    fn send(&self, to: &Correspondent, text: &Text) -> Result<Sent, SendError>;
-
-    fn unread(&self) -> Result<Unread, LookError>;
-
-    /// How many mails are unread, for the gateway to ask at the start of a turn.
-    fn count(&self) -> Result<usize, LookError>;
-
-    /// Marks the mail read. Reading it again gives the same mail.
-    fn read(&self, id: &MessageId) -> Result<Message, ReadError>;
-
-    /// The requests `send` makes, for a policy to be asked about.
-    fn sends(&self) -> Result<Sends, Unavailable>;
-}
 
 /// A send to each kind of [`Correspondent`], with `{agent}` and `{person}` where the names go.
 pub struct Sends {
@@ -96,33 +77,6 @@ impl fmt::Display for Correspondent {
     }
 }
 
-/// Who a mail is from. Only an agent can be answered.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(from = "Correspondent")]
-pub enum Sender {
-    Agent(Correspondent),
-    /// The mail server's own notice, such as one about a mail it gave up on.
-    MailServer,
-    /// An address that is no agent's.
-    Outsider(String),
-}
-
-impl From<Correspondent> for Sender {
-    fn from(agent: Correspondent) -> Self {
-        Self::Agent(agent)
-    }
-}
-
-impl fmt::Display for Sender {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Agent(agent) => write!(f, "{agent}"),
-            Self::MailServer => f.write_str("mail server"),
-            Self::Outsider(address) => write!(f, "outsider {address}"),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct MessageId(String);
@@ -176,19 +130,12 @@ pub enum InvalidText {
 }
 
 impl Text {
-    /// Counted as JSON, so quotes and newlines count double. It keeps every store's request
-    /// inside what the broker can inspect.
+    /// Counted as JSON, so quotes and newlines count double. It keeps the request inside what
+    /// the broker can inspect.
     const MAX_JSON_BYTES: usize = 8 * 1024;
 
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    /// What a listing shows of the mail.
-    fn first_line(&self) -> &str {
-        let text = self.0.trim();
-        let line = text.split(['\r', '\n']).next().unwrap_or_default();
-        &line[..line.floor_char_boundary(120)]
     }
 
     /// The mail that `mail who` asks about.
@@ -217,18 +164,10 @@ impl From<Text> for String {
     }
 }
 
-/// Oldest first.
-#[derive(Debug)]
-pub struct Unread {
-    pub oldest: Vec<Envelope>,
-    /// How many came after those.
-    pub more: usize,
-}
-
 #[derive(Debug, Deserialize)]
 pub struct Envelope {
     pub id: MessageId,
-    pub from: Sender,
+    pub from: Correspondent,
     pub sent: String,
     /// The first line of the mail.
     pub subject: String,
@@ -236,53 +175,12 @@ pub struct Envelope {
 
 #[derive(Debug, Deserialize)]
 pub struct Message {
-    pub from: Sender,
+    pub from: Correspondent,
     pub sent: String,
     pub text: String,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Sent {
-    Stored,
-    /// A mail server took it, and delivers it a moment later.
-    Submitted,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum Answerer {
-    Gateway,
-    MailServer,
-}
-
-impl fmt::Display for Answerer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Gateway => "the gateway",
-            Self::MailServer => "the mail server",
-        })
-    }
-}
-
-/// Why a mail server didn't do one of the things a request asked for.
-#[derive(Debug, Deserialize)]
-pub struct Problem {
-    #[serde(rename = "type")]
-    pub kind: String,
-    description: Option<String>,
-}
-
-impl fmt::Display for Problem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the mail server answered {}", self.kind)?;
-        match &self.description {
-            // More words can follow.
-            Some(description) => write!(f, ": {}", description.trim_end_matches('.')),
-            None => Ok(()),
-        }
-    }
-}
-
-/// The store did nothing.
+/// The gateway did nothing.
 #[derive(Debug, Error)]
 pub enum Unavailable {
     #[error("the provider's origin setting is wrong: {0}")]
@@ -291,36 +189,19 @@ pub enum Unavailable {
     Build(#[from] HttpBuildError),
     #[error("the request did not go out ({0})")]
     NotSent(HttpErrorCode),
-    #[error("{}", refusal(*.by, *.status, .reason))]
-    Refused {
-        by: Answerer,
-        status: u16,
-        reason: String,
-    },
-    #[error("{0}")]
-    Problem(Problem),
-    /// The answer to a look-up was lost, before the request that would have changed something.
-    #[error("{0}")]
-    Unanswered(Lost),
-    #[error("the mail server refused it: {0}")]
-    Undeliverable(String),
-    #[error("this agent's account on the mail server has no {0}")]
-    Missing(&'static str),
-    #[error(
-        "the mail server knows this agent as {address}, which is no agent's address under the mailDomain setting, {domain}"
-    )]
-    OtherDomain { address: String, domain: String },
+    #[error("{}", refusal(*.status, .reason))]
+    Refused { status: u16, reason: String },
 }
 
-fn refusal(by: Answerer, status: u16, reason: &str) -> String {
+fn refusal(status: u16, reason: &str) -> String {
     if reason.is_empty() {
-        format!("{by} answered {status}")
+        format!("the gateway answered {status}")
     } else {
-        format!("{by} answered {status}: {reason}")
+        format!("the gateway answered {status}: {reason}")
     }
 }
 
-/// The store may have acted, and what it did is not known.
+/// The gateway may have acted, and what it did is not known.
 #[derive(Debug, Error)]
 pub enum Lost {
     #[error("no answer came back ({0})")]
@@ -329,12 +210,6 @@ pub enum Lost {
     Unexpected(u16),
     #[error("the answer could not be read ({0})")]
     Unreadable(#[from] serde_json::Error),
-    #[error("{0}")]
-    Problem(Problem),
-    #[error("the mail server did not say what became of it")]
-    Unsaid,
-    #[error("the mail server left out part of the text")]
-    Incomplete,
 }
 
 impl From<LookError> for SendError {
@@ -364,8 +239,6 @@ pub enum SendError {
     Denied,
     #[error("the mailbox is full")]
     Full,
-    #[error("over the mail server's sending limit")]
-    OverLimit,
     #[error(transparent)]
     Unavailable(#[from] Unavailable),
     #[error(transparent)]
@@ -391,7 +264,7 @@ pub enum ReadError {
     Lost(#[from] Lost),
 }
 
-/// Sends once. An error says whether the request can have reached the store.
+/// Sends once. An error says whether the request can have reached the gateway.
 pub fn call(http: &Http, request: Request) -> Result<Response, LookError> {
     http.send(request).map_err(|error| match error.code {
         code @ (HttpErrorCode::Timeout
@@ -410,15 +283,11 @@ pub fn call(http: &Http, request: Request) -> Result<Response, LookError> {
     })
 }
 
-pub fn listing(Unread { oldest, more }: &Unread) -> String {
-    if oldest.is_empty() {
+pub fn listing(unread: &[Envelope]) -> String {
+    if unread.is_empty() {
         return "no unread mail\n".to_owned();
     }
-    let rest = match more {
-        0 => String::new(),
-        more => format!("and {more} more; read some of these to list them\n"),
-    };
-    oldest
+    unread
         .iter()
         .map(
             |Envelope {
@@ -428,6 +297,5 @@ pub fn listing(Unread { oldest, more }: &Unread) -> String {
                  subject,
              }| format!("{id}  {from}  {sent}  {subject}\n"),
         )
-        .chain([rest])
         .collect()
 }
