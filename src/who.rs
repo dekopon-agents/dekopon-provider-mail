@@ -53,7 +53,7 @@ fn template<C: Capability<Provider = MailProvider>>(Post { url, body }: Post) ->
 
 pub fn listing(reachable: &[Reachable]) -> String {
     if reachable.is_empty() {
-        return "no policy here lets this agent write to anyone who reads mail; an agent is listed once it has run where it may read mail\n".to_owned();
+        return "no policy here lets this agent write to anyone\n".to_owned();
     }
     let names: Vec<String> = reachable.iter().map(|one| one.to.to_string()).collect();
     let width = names.iter().map(String::len).max().unwrap_or_default();

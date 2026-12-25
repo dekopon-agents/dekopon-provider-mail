@@ -231,7 +231,7 @@ fn who_shows_only_what_the_policy_lets_through_and_a_refused_send_points_there()
     gateway.borrow_mut().allows = |_, request| !request.uri.contains("/send");
     assert_eq!(
         done(built(&gateway, PLANNER, &["who"])),
-        "no policy here lets this agent write to anyone who reads mail; an agent is listed once it has run where it may read mail\n"
+        "no policy here lets this agent write to anyone\n"
     );
 }
 
@@ -460,6 +460,19 @@ fn the_first_help_page_is_small_and_says_what_mail_costs_and_gives() {
     }
     for verb in ["who", "send", "list", "read"] {
         assert!(page.contains(&format!("\n  {verb}  ")), "{verb}: {page}");
+    }
+}
+
+#[test]
+fn the_pages_say_that_every_listed_name_can_be_written_to_whatever_is_not_granted() {
+    for words in [&["--help"][..], &["send", "--help"]] {
+        let page = help(words);
+        assert!(
+            page.contains(
+                "You can write to every name `mail who` lists, even if this page says `mail.send` or `mail.send-across` isn't granted.\n"
+            ),
+            "{page}"
+        );
     }
 }
 

@@ -23,11 +23,15 @@ const COSTS: &str = "\
 Mail wakes nobody. The other agent sees it when somebody next talks to it, in minutes or in days, \
 and its answer reaches you the same way. In return you get its own access and memory, and the \
 mail survives restarts.
-For an answer in this reply a subagent is quicker, with only the access you have.";
+For an answer in this reply a subagent is quicker, with only the access you have.
+You can write to every name `mail who` lists, even if this page says `mail.send` or \
+`mail.send-across` isn't granted.";
 
 const SENDING: &str = "\
 The other agent doesn't know this conversation. Say what you need, what you already know and \
 where the answer should go.
+You can write to every name `mail who` lists, even if this page says `mail.send` or \
+`mail.send-across` isn't granted.
 
 Example: mail send reviewer \"The 2.4 notes are out. Which fixes are missing?\"";
 
@@ -389,10 +393,9 @@ impl fmt::Display for Failed {
                 f,
                 "{lost}, and `mail list` may no longer show mail {id}; run `mail read {id}` again, which is safe"
             ),
-            Self::Send(to, SendError::NoReader) => write!(
-                f,
-                "nobody reads mail at {to}, so nothing was sent; an agent has a mailbox once it has had a turn with mail. {WHO}"
-            ),
+            Self::Send(to, SendError::NoReader) => {
+                write!(f, "nobody reads mail at {to}, so nothing was sent. {WHO}")
+            }
             Self::Send(to, SendError::Denied) => write!(f, "nothing was sent to {to}; {WHO}"),
             Self::Send(to, SendError::Full) => write!(
                 f,

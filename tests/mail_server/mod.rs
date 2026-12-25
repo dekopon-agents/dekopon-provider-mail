@@ -268,7 +268,7 @@ fn a_send_says_what_the_server_says_became_of_it() {
             "the mail to reviewer may or may not have been sent: {what}. Sending it again could deliver it twice\n"
         )
     };
-    let nobody = "nobody reads mail at reviewer, so nothing was sent; an agent has a mailbox once it has had a turn with mail. `mail who` lists who you can write to\n";
+    let nobody = "nobody reads mail at reviewer, so nothing was sent. `mail who` lists who you can write to\n";
     let limit =
         "over the mail server's sending limit, so nothing was sent to reviewer; try again later\n";
     for (last, said) in [
