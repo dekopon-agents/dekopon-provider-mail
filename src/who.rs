@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::{
     MailProvider, SendAcross, SendMail,
-    mail::{Correspondent, LookError, Lost, Mailbox, Post, Sends, Unavailable, call, refused},
+    mail::{Correspondent, Gateway, LookError, Lost, Post, Sends, Unavailable, call, refused},
 };
 
 #[derive(Debug, Deserialize)]
@@ -14,19 +14,15 @@ pub struct Reachable {
     about: Option<String>,
 }
 
-/// Asks the gateway which mailboxes the store's own sends would reach. The gateway knows who reads
-/// mail and has the broker decide each request, so the answer is the one a real send would get.
-pub fn ask(
-    http: &Http,
-    gateway: &Base,
-    mailbox: &dyn Mailbox,
-) -> Result<Vec<Reachable>, LookError> {
+/// Asks the gateway which mailboxes a send would reach. The gateway knows who reads mail and has the
+/// broker decide each request, so the answer is the one a real send would get.
+pub fn ask(http: &Http, origin: &Base) -> Result<Vec<Reachable>, LookError> {
     let Sends {
         same_person,
         across,
-    } = mailbox.sends()?;
+    } = Gateway::new(http, origin).sends()?;
     let question = Post {
-        url: gateway.join("/v1/mail/who").map_err(Unavailable::from)?,
+        url: origin.join("/v1/mail/who").map_err(Unavailable::from)?,
         body: json!({
             "samePerson": template::<SendMail>(same_person),
             "across": template::<SendAcross>(across),

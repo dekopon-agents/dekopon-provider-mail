@@ -6,9 +6,6 @@ mod contract;
 mod gateway;
 #[path = "support/host.rs"]
 mod host;
-mod mail_server;
-#[path = "support/stalwart.rs"]
-mod stalwart;
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -391,6 +388,24 @@ fn a_status_the_gateway_gives_is_its_refusal_and_any_other_leaves_it_open() {
             "{reason}"
         );
         assert!(reason.contains("again, which is safe"), "{reason}");
+    }
+}
+
+#[test]
+fn the_origin_is_the_only_setting() {
+    for (name, value) in [
+        ("store", "gateway"),
+        ("mailOrigin", "https://mail.example"),
+        ("mailDomain", "agents.example"),
+    ] {
+        let mut settings = json!({ "origin": ORIGIN });
+        settings[name] = json!(value);
+        let host = Host::new(settings, |_, _, _| panic!("no request goes out"));
+        assert_eq!(
+            refused(host.built(PLANNER, &["list"])),
+            "the provider settings do not match their schema\n",
+            "{name}"
+        );
     }
 }
 
