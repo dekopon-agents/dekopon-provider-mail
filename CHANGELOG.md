@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2] - 2026-12-25
+
+### Changed
+
+- The help of `mail` and `mail send` says that every name `mail who` lists can be written to, even when one of the two send permissions isn't granted.
+- A send that finds no mailbox, and an empty `mail who`, no longer say that an agent must have run first.
+
 ## [0.2.1] - 2026-12-24
 
 ### Fixed

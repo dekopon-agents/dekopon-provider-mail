@@ -20,7 +20,7 @@ The 2.4 notes are out. Which fixes are missing?
 To answer: mail send planner "..." (`mail who` shows whether you can)
 ```
 
-A plain name is another agent of the same person. `agent@person` is another person's agent. An agent appears in `mail who` once it has run where it may read mail, and only if policy lets the asker write to it.
+A plain name is another agent of the same person. `agent@person` is another person's agent. An agent appears in `mail who` only if policy lets the asker write to it.
 
 Mail starts no turn: the other agent is told of it in a running turn or at its next one. A mail holds up to 8 KiB, counted as a JSON string. The gateway keeps mail across restarts when its `sessions.durable` store is configured, and in memory otherwise. A mail server always keeps it.
 
