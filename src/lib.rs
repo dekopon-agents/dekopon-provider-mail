@@ -10,12 +10,8 @@ use dekopon_provider_sdk::provider::{
 use dekopon_provider_sdk::{EffectKind, RiskLevel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
-use mail::{
-    Correspondent, Gateway, LookError, Mailbox, Message, MessageId, ReadError, SendError, Sender,
-    Sent, Stalwart, Text,
-};
+use mail::{Correspondent, Gateway, LookError, Message, MessageId, ReadError, SendError, Text};
 
 pub struct MailProvider;
 
@@ -106,51 +102,10 @@ impl Provider for MailProvider {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 pub struct Endpoint {
-    /// The gateway's control address, such as `https://gateway.example`. It answers `mail who`
-    /// for every store.
+    /// The gateway's control address, such as `https://gateway.example`.
     origin: Base,
-    #[serde(default)]
-    store: Store,
-    /// The mail server's address, such as `https://mail.example`.
-    mail_origin: Option<Base>,
-    /// What each person's mail domain sits under: `alice`'s agents are at `alice.agents.example`
-    /// when this is `agents.example`.
-    mail_domain: Option<String>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Store {
-    #[default]
-    Gateway,
-    Stalwart,
-}
-
-/// The settings a store needs and was not given.
-#[derive(Debug, Error)]
-#[error("the provider's setting store: stalwart also needs {}", .0.join(" and "))]
-pub struct Incomplete(Vec<&'static str>);
-
-impl Endpoint {
-    fn mailbox<'a>(&'a self, http: &'a Http) -> Result<Box<dyn Mailbox + 'a>, Incomplete> {
-        match (&self.store, &self.mail_origin, &self.mail_domain) {
-            (Store::Gateway, _, _) => Ok(Box::new(Gateway::new(http, &self.origin))),
-            (Store::Stalwart, Some(origin), Some(domain)) => {
-                Ok(Box::new(Stalwart::new(http, origin, domain)))
-            }
-            (Store::Stalwart, origin, domain) => Err(Incomplete(
-                [
-                    (origin.is_none(), "mailOrigin"),
-                    (domain.is_none(), "mailDomain"),
-                ]
-                .into_iter()
-                .filter_map(|(missing, name)| missing.then_some(name))
-                .collect(),
-            )),
-        }
-    }
 }
 
 type Needs = (Http, Settings<Endpoint>);
@@ -213,9 +168,8 @@ impl Capability for Who {
     type Error = Failed;
 
     fn run(_: Nothing, (http, settings): Needs, out: &mut Stdout) -> Result<(), Failed> {
-        let endpoint = settings.into_inner();
-        let mailbox = endpoint.mailbox(&http)?;
-        let reachable = who::ask(&http, &endpoint.origin, &*mailbox).map_err(Failed::Who)?;
+        let Endpoint { origin } = settings.into_inner();
+        let reachable = who::ask(&http, &origin).map_err(Failed::Who)?;
         print(out, &who::listing(&reachable))
     }
 }
@@ -237,14 +191,15 @@ impl Capability for ListMail {
         (http, settings): Needs,
         out: &mut Stdout,
     ) -> Result<(), Failed> {
-        let endpoint = settings.into_inner();
-        let mailbox = endpoint.mailbox(&http)?;
-        let text = if count {
-            mailbox.count().map(|unread| format!("{unread}\n"))
+        let Endpoint { origin } = settings.into_inner();
+        let unread = Gateway::new(&http, &origin)
+            .unread()
+            .map_err(Failed::List)?;
+        if count {
+            print(out, &format!("{}\n", unread.len()))
         } else {
-            mailbox.unread().map(|unread| mail::listing(&unread))
-        };
-        print(out, &text.map_err(Failed::List)?)
+            print(out, &mail::listing(&unread))
+        }
     }
 }
 
@@ -265,21 +220,16 @@ impl Capability for ReadMail {
         (http, settings): Needs,
         out: &mut Stdout,
     ) -> Result<(), Failed> {
-        let endpoint = settings.into_inner();
-        let Message { from, sent, text } = match endpoint.mailbox(&http)?.read(&id) {
-            Ok(message) => message,
-            Err(error) => return Err(Failed::Read(id, error)),
-        };
-        let answer = match &from {
-            Sender::Agent(agent) => format!(
-                "\nTo answer: mail send {agent} \"...\" (`mail who` shows whether you can)\n"
+        let Endpoint { origin } = settings.into_inner();
+        match Gateway::new(&http, &origin).read(&id) {
+            Ok(Message { from, sent, text }) => print(
+                out,
+                &format!(
+                    "from {from}, sent {sent}\n\n{text}\n\nTo answer: mail send {from} \"...\" (`mail who` shows whether you can)\n"
+                ),
             ),
-            Sender::MailServer | Sender::Outsider(_) => String::new(),
-        };
-        print(
-            out,
-            &format!("from {from}, sent {sent}\n\n{text}\n{answer}"),
-        )
+            Err(error) => Err(Failed::Read(id, error)),
+        }
     }
 }
 
@@ -335,10 +285,9 @@ fn send(
     text: &Text,
     out: &mut Stdout,
 ) -> Result<(), Failed> {
-    let endpoint = settings.into_inner();
-    match endpoint.mailbox(&http)?.send(&to, text) {
-        Ok(Sent::Stored) => print(out, &format!("stored for {to}\n")),
-        Ok(Sent::Submitted) => print(out, &format!("sent to {to}\n")),
+    let Endpoint { origin } = settings.into_inner();
+    match Gateway::new(&http, &origin).send(&to, text) {
+        Ok(()) => print(out, &format!("stored for {to}\n")),
         Err(error) => Err(Failed::Send(to, error)),
     }
 }
@@ -350,7 +299,6 @@ fn print(out: &mut Stdout, text: &str) -> Result<(), Failed> {
 /// Why a command failed, printed with what to do next.
 #[derive(Debug)]
 pub enum Failed {
-    Settings(Incomplete),
     Who(LookError),
     List(LookError),
     Read(MessageId, ReadError),
@@ -358,18 +306,11 @@ pub enum Failed {
     Output(io::ErrorKind),
 }
 
-impl From<Incomplete> for Failed {
-    fn from(incomplete: Incomplete) -> Self {
-        Self::Settings(incomplete)
-    }
-}
-
 const WHO: &str = "`mail who` lists who you can write to";
 
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Settings(incomplete) => write!(f, "nothing was done: {incomplete}"),
             Self::Who(LookError::Unavailable(error)) => {
                 write!(f, "could not check who you can write to: {error}")
             }
@@ -401,10 +342,6 @@ impl fmt::Display for Failed {
                 f,
                 "the mailbox of {to} is full of unread mail, so nothing was sent; send this again after some is read"
             ),
-            Self::Send(to, SendError::OverLimit) => write!(
-                f,
-                "over the mail server's sending limit, so nothing was sent to {to}; try again later"
-            ),
             Self::Send(to, SendError::Unavailable(error)) => {
                 write!(f, "nothing was sent to {to}: {error}")
             }
@@ -420,7 +357,6 @@ impl fmt::Display for Failed {
 impl Failure for Failed {
     fn code(&self) -> Code {
         Code::new(match self {
-            Self::Settings(_) => "incomplete-settings",
             Self::Who(LookError::Unavailable(_))
             | Self::List(LookError::Unavailable(_))
             | Self::Read(_, ReadError::Unavailable(_))
@@ -433,7 +369,6 @@ impl Failure for Failed {
             Self::Send(_, SendError::NoReader) => "no-reader",
             Self::Send(_, SendError::Denied) => "denied",
             Self::Send(_, SendError::Full) => "mailbox-full",
-            Self::Send(_, SendError::OverLimit) => "over-limit",
             Self::Output(_) => "output-failed",
         })
     }
