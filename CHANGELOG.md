@@ -1,12 +1,12 @@
 # Changelog
 
-## [0.3.0] - 2026-12-25
+## [0.3.0] - 2026-12-26
+
+- Release from main, without a pull request (#5)
 
 ### Removed
 
 - `store: stalwart` and its settings `mailOrigin` and `mailDomain`. The gateway keeps the mail, and `origin` is the one setting. A configuration that still names `store`, `mailOrigin` or `mailDomain` is refused, even with `store: gateway`. The commands stay the same.
-
-## [0.2.2] - 2026-12-25
 
 ### Changed
 
