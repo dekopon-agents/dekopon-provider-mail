@@ -22,6 +22,9 @@ use serde_json::{Value, json};
 
 type Shared = Rc<RefCell<Gateway>>;
 
+const TIMING: &str =
+    "Mail starts no turn. The other agent is told during a running turn or at its next one.";
+
 fn shared(gateway: Gateway) -> Shared {
     Rc::new(RefCell::new(gateway))
 }
@@ -215,7 +218,10 @@ fn who_shows_only_what_the_policy_lets_through_and_a_refused_send_points_there()
         done(built(&gateway, PLANNER, &["who"])),
         "reviewer@bob  Reads Bob's notes\n"
     );
-    done(built(&gateway, PLANNER, &["send", "reviewer@bob", "hi"]));
+    assert_eq!(
+        done(built(&gateway, PLANNER, &["send", "reviewer@bob", "hi"])),
+        format!("stored for reviewer@bob. {TIMING}\n")
+    );
     assert_eq!(
         refused(native(&gateway, PLANNER, &["send", "reviewer", "hi"])),
         "nothing was sent to reviewer; `mail who` lists who you can write to\n"
@@ -421,7 +427,7 @@ fn a_full_mailbox_refuses_until_some_is_read() {
         "the mailbox of reviewer is full of unread mail, so nothing was sent; send this again after some is read\n"
     );
     done(native(&gateway, REVIEWER, &["read", "1"]));
-    assert_eq!(done(send()), "stored for reviewer\n");
+    assert_eq!(done(send()), format!("stored for reviewer. {TIMING}\n"));
 }
 
 #[test]
@@ -494,6 +500,12 @@ fn the_pages_say_that_every_listed_name_can_be_written_to_whatever_is_not_grante
 #[test]
 fn the_list_page_offers_the_count() {
     assert!(help(&["list", "--help"]).contains("--count  Print only how many mails are unread"));
+}
+
+#[test]
+fn send_help_says_when_the_other_agent_is_told() {
+    let page = help(&["send", "--help"]);
+    assert!(page.lines().any(|line| line == TIMING), "{page}");
 }
 
 #[test]

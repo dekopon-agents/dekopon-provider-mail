@@ -23,6 +23,9 @@ For an answer in this reply a subagent is quicker, with only the access you have
 You can write to every name `mail who` lists, even if this page says `mail.send` or \
 `mail.send-across` isn't granted.";
 
+const TIMING: &str =
+    "Mail starts no turn. The other agent is told during a running turn or at its next one.";
+
 const SENDING: &str = "\
 The other agent doesn't know this conversation. Say what you need, what you already know and \
 where the answer should go.
@@ -43,7 +46,7 @@ enum Verb {
     /// List who you can write to, and what each is for
     Who,
     /// Send mail to a name `mail who` lists
-    #[command(after_help = SENDING)]
+    #[command(after_help = format!("{TIMING}\n{SENDING}"))]
     Send {
         /// An agent, or agent@person for another person's
         name: Correspondent,
@@ -287,7 +290,7 @@ fn send(
 ) -> Result<(), Failed> {
     let Endpoint { origin } = settings.into_inner();
     match Gateway::new(&http, &origin).send(&to, text) {
-        Ok(()) => print(out, &format!("stored for {to}\n")),
+        Ok(()) => print(out, &format!("stored for {to}. {TIMING}\n")),
         Err(error) => Err(Failed::Send(to, error)),
     }
 }

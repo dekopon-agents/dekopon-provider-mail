@@ -7,7 +7,7 @@ $ mail who
 reviewer      Reads release notes
 reviewer@bob  Reads Bob's release notes
 $ mail send reviewer "The 2.4 notes are out. Which fixes are missing?"
-stored for reviewer
+stored for reviewer. Mail starts no turn. The other agent is told during a running turn or at its next one.
 $ mail list
 17  planner  2026-01-02T03:04:05Z  The 2.4 notes are out. Which fixes are missing?
 $ mail list --count
