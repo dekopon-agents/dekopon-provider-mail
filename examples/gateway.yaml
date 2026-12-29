@@ -1,0 +1,40 @@
+apiVersion: dekopon.dev/gatewayd/v1alpha1
+catalogPath: agents.yaml
+broker: {socketPath: broker.sock, serverUid: DEMO_UID}
+controlApi:
+  bind: 127.0.0.1:18443
+  certFile: cert.pem
+  keyFile: tls.pem
+  issuer: https://broker.example
+  audience: https://localhost:18443
+  jwksUri: "DEMO_DIR/jwks.json"
+transports:
+  - {name: demo, kind: fauxlack, server: demo, bot: ubot}
+  - {name: review, kind: fauxlack, server: demo, bot: ureview}
+fauxlack:
+  socketPath: chat.sock
+  servers:
+    - id: demo
+      users:
+        - {id: ubot, name: demo, bot: true}
+        - {id: ureview, name: reviewer, bot: true}
+        - {id: ualice, name: alice}
+        - {id: ubob, name: bob}
+      directMessages:
+        - {id: dalice, members: [ualice, ubot]}
+        - {id: dreview, members: [ualice, ureview]}
+models:
+  - name: offline
+    kind: openaiCompatible
+    endpoint: http://127.0.0.1:18444/v1
+    model: offline
+    timeoutMs: 10000
+routes:
+  - transport: demo
+    conversation: {kind: [directMessage]}
+    agent: planner
+    model: offline
+  - transport: review
+    conversation: {kind: [directMessage]}
+    agent: reviewer
+    model: offline

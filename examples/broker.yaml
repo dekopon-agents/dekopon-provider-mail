@@ -1,0 +1,41 @@
+apiVersion: dekopon.dev/brokerd/v1alpha1
+socketPath: broker.sock
+policiesPath: mail.cedar
+secretMapPath: secrets.yaml
+providers: [mail-provider.wasm]
+http:
+  nonPublicHttps: [localhost:18443]
+  extraCABundles: ["DEMO_DIR/cert.pem"]
+providerSettings:
+  mail: {origin: https://localhost:18443}
+identities:
+  - uid: DEMO_UID
+    principal: dekopon-gatewayd
+    actor: {type: service, principal: dekopon-gatewayd}
+    attestor: {namespaces: ["drn:fauxlack:user:demo:*"]}
+principals:
+  alice: {subjects: ["drn:fauxlack:user:demo:ualice"]}
+  bob: {subjects: ["drn:fauxlack:user:demo:ubob"]}
+agents:
+  planner:
+    credentials:
+      mail: {default: ["drn:secret:control/assertion"]}
+  reviewer:
+    credentials:
+      mail: {default: ["drn:secret:control/assertion"]}
+capabilities:
+  mail:
+    constraints:
+      timeoutMs: 15000
+      http:
+        allowedHosts: [localhost:18443]
+        allowedMethods: [GET, POST]
+        maxRequests: 1
+        maxRequestBytes: 16384
+        maxResponseBytes: 65536
+    capabilities:
+      mail.who: {}
+      mail.list: {}
+      mail.read: {}
+      mail.send: {}
+      mail.send-across: {}
