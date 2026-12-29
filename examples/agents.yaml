@@ -1,0 +1,15 @@
+apiVersion: dekopon.dev/v1alpha1
+kind: Agent
+metadata: {name: planner}
+spec:
+  description: Plans releases
+  instructions: Plan the next release.
+  enabled: true
+---
+apiVersion: dekopon.dev/v1alpha1
+kind: Agent
+metadata: {name: reviewer}
+spec:
+  description: Reads release notes
+  instructions: Review the release notes.
+  enabled: true
