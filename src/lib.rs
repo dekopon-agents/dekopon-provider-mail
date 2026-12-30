@@ -107,7 +107,6 @@ impl Provider for MailProvider {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {
-    /// The gateway's control address, such as `https://gateway.example`.
     origin: Base,
 }
 
@@ -299,7 +298,6 @@ fn print(out: &mut Stdout, text: &str) -> Result<(), Failed> {
     io::Write::write_all(out, text.as_bytes()).map_err(|error| Failed::Output(error.kind()))
 }
 
-/// Why a command failed, printed with what to do next.
 #[derive(Debug)]
 pub enum Failed {
     Who(LookError),

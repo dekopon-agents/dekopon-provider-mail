@@ -1,6 +1,3 @@
-//! What every mail store must do, seen the way an agent sees it: through the `mail` command.
-//! It knows no store, so a store passes it by being behind the command.
-
 use std::{
     thread::sleep,
     time::{Duration, Instant},
@@ -13,7 +10,6 @@ pub struct Printed {
     pub stderr: String,
 }
 
-/// Runs `mail` with these words as this agent of this person.
 pub type Mail<'a> = &'a dyn Fn((&str, &str), &[&str]) -> Printed;
 
 pub const PLANNER: (&str, &str) = ("planner", "alice");
@@ -33,7 +29,6 @@ pub fn done(printed: Printed) -> String {
     printed.stdout
 }
 
-/// The reason a command gave for doing nothing.
 pub fn refused(printed: Printed) -> String {
     assert_ne!(printed.status, 0, "{printed:?}");
     assert_eq!(printed.stdout, "", "{printed:?}");
@@ -60,7 +55,7 @@ pub fn list(mail: Mail, who: (&str, &str)) -> Vec<Listed> {
         .collect()
 }
 
-/// The listing once this many mails are in it: a store may deliver a moment after it takes a mail.
+// The listing once this many mails are in it: a store may deliver a moment after it takes a mail.
 pub fn arrived(mail: Mail, who: (&str, &str), count: usize) -> Vec<Listed> {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -73,13 +68,10 @@ pub fn arrived(mail: Mail, who: (&str, &str), count: usize) -> Vec<Listed> {
     }
 }
 
-/// What `mail list --count` prints, for the gateway to read.
 fn count(mail: Mail, who: (&str, &str)) -> String {
     done(mail(who, &["list", "--count"]))
 }
 
-/// Four mailboxes' worth of behaviour. Each agent here has an empty mailbox, and the store's policy
-/// lets it write to every other.
 pub fn conforms(mail: Mail) {
     for reader in [PLANNER, REVIEWER, BOBS] {
         assert_eq!(list(mail, reader), []);

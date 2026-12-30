@@ -168,7 +168,6 @@ fn nothing_that_could_change_the_path_is_sent() {
         let reason = refused(built(&gateway, PLANNER, &["read", id]));
         assert!(reason.contains("`mail list`"), "{id:?}: {reason}");
     }
-    // The broker can be asked for a capability directly, without the command's own checks.
     let mut inputs = vec![
         ("mail.send", json!({"agent": "reviewer@bob", "text": "hi"})),
         (
@@ -454,7 +453,6 @@ fn a_mail_that_cannot_be_sent_is_refused_before_it_is_proposed() {
     ] {
         assert_eq!(refused(parse(&words, piped).unwrap_err()), said);
     }
-    // A loop over `mail list` pipes into the commands inside it.
     assert!(parse(&["read", "17"], true).is_ok());
     assert!(
         refused(parse(&["send", "reviewer", "which", "release"], false).unwrap_err())

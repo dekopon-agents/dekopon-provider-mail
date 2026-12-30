@@ -10,12 +10,11 @@ use crate::{
 #[derive(Debug, Deserialize)]
 pub struct Reachable {
     to: Correspondent,
-    /// What the agent is for. Absent once it has left the gateway's configuration.
     about: Option<String>,
 }
 
-/// Asks the gateway which mailboxes a send would reach. The gateway knows who reads mail and has the
-/// broker decide each request, so the answer is the one a real send would get.
+// Asks the gateway which mailboxes a send would reach. The gateway knows who reads mail and has the
+// broker decide each request, so the answer is the one a real send would get.
 pub fn ask(http: &Http, origin: &Base) -> Result<Vec<Reachable>, LookError> {
     let Sends {
         same_person,
@@ -58,7 +57,6 @@ pub fn listing(reachable: &[Reachable]) -> String {
         .zip(reachable)
         .map(|(name, Reachable { about, .. })| {
             let about = match about {
-                // One line for each name, though a description may have several.
                 Some(about) => about.split_whitespace().collect::<Vec<_>>().join(" "),
                 None => "no longer configured here, so it may never read this".to_owned(),
             };
