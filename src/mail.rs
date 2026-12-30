@@ -12,13 +12,11 @@ use thiserror::Error;
 
 pub use gateway::{Gateway, refused};
 
-/// A send to each kind of [`Correspondent`], with `{agent}` and `{person}` where the names go.
 pub struct Sends {
     pub same_person: Post,
     pub across: Post,
 }
 
-/// A JSON request, kept apart from [`Request`] so that `mail who` can show it to the gateway.
 pub struct Post {
     pub url: String,
     pub body: String,
@@ -36,8 +34,6 @@ impl Post {
     }
 }
 
-/// Who a mail goes to, and how an agent that sent one is shown, so an answer is addressed by
-/// copying it.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(try_from = "String")]
 pub enum Correspondent {
@@ -130,15 +126,13 @@ pub enum InvalidText {
 }
 
 impl Text {
-    /// Counted as JSON, so quotes and newlines count double. It keeps the request inside what
-    /// the broker can inspect.
+    // Counted as JSON, because the request has to stay small enough for the broker to inspect.
     const MAX_JSON_BYTES: usize = 8 * 1024;
 
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// The mail that `mail who` asks about.
     fn sample() -> Self {
         Self("hello".to_owned())
     }
@@ -169,7 +163,6 @@ pub struct Envelope {
     pub id: MessageId,
     pub from: Correspondent,
     pub sent: String,
-    /// The first line of the mail.
     pub subject: String,
 }
 
@@ -180,7 +173,6 @@ pub struct Message {
     pub text: String,
 }
 
-/// The gateway did nothing.
 #[derive(Debug, Error)]
 pub enum Unavailable {
     #[error("the provider's origin setting is wrong: {0}")]
@@ -201,7 +193,6 @@ fn refusal(status: u16, reason: &str) -> String {
     }
 }
 
-/// The gateway may have acted, and what it did is not known.
 #[derive(Debug, Error)]
 pub enum Lost {
     #[error("no answer came back ({0})")]
@@ -245,7 +236,6 @@ pub enum SendError {
     Lost(#[from] Lost),
 }
 
-/// Why something that changes nothing gave no answer.
 #[derive(Debug, Error)]
 pub enum LookError {
     #[error(transparent)]
@@ -264,7 +254,7 @@ pub enum ReadError {
     Lost(#[from] Lost),
 }
 
-/// Sends once. An error says whether the request can have reached the gateway.
+// Sends once. An error says whether the request can have reached the gateway.
 pub fn call(http: &Http, request: Request) -> Result<Response, LookError> {
     http.send(request).map_err(|error| match error.code {
         code @ (HttpErrorCode::Timeout

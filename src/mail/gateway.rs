@@ -8,8 +8,8 @@ use super::{
     Sends, Text, Unavailable, call,
 };
 
-/// Mail kept by the gateway, over its control API. It learns who is calling from the credential the
-/// broker adds, so no method takes a sender or a mailbox.
+// Mail kept by the gateway, over its control API. It learns who is calling from the credential the
+// broker adds, so no method takes a sender or a mailbox.
 pub struct Gateway<'a> {
     http: &'a Http,
     origin: &'a Base,
@@ -45,7 +45,7 @@ impl<'a> Gateway<'a> {
         }
     }
 
-    /// Oldest first. The gateway keeps no more unread mail for an agent than it lists.
+    // Oldest first. The gateway keeps no more unread mail for an agent than it lists.
     pub fn unread(&self) -> Result<Vec<Envelope>, LookError> {
         let url = self.origin.join("/v1/mail").map_err(Unavailable::from)?;
         let request = Request::new(method::GET, url).map_err(Unavailable::from)?;
@@ -56,7 +56,6 @@ impl<'a> Gateway<'a> {
         }
     }
 
-    /// Marks the mail read. Reading it again gives the same mail.
     pub fn read(&self, id: &MessageId) -> Result<Message, ReadError> {
         let url = self
             .origin
@@ -76,7 +75,6 @@ impl<'a> Gateway<'a> {
         }
     }
 
-    /// The requests `send` makes, for a policy to be asked about.
     pub fn sends(&self) -> Result<Sends, Unavailable> {
         let text = Text::sample();
         Ok(Sends {
@@ -86,7 +84,6 @@ impl<'a> Gateway<'a> {
     }
 }
 
-/// What a status other than 200 says became of the request.
 pub fn refused(response: Response) -> LookError {
     match response.status {
         // The gateway answers these when it did nothing. Any other status comes from something in

@@ -1,5 +1,3 @@
-//! Runs `mail` natively and on the built component, with whatever a test puts behind it.
-
 use std::{cell::RefCell, io, path::PathBuf, rc::Rc};
 
 use dekopon_mail_provider::MailProvider;
@@ -17,7 +15,6 @@ use crate::contract::Printed;
 
 pub type Exchange = (Request, Result<Response, HttpError>);
 
-/// Answers a request that this agent of this person makes under this capability.
 type Answer = dyn Fn((&str, &str), &str, Request) -> Result<Response, HttpError>;
 
 #[derive(Clone)]
@@ -122,8 +119,6 @@ impl Host {
         (printed, exchanges.take())
     }
 
-    /// Replays the exchange to the built component, which must send the same requests and print
-    /// the same. A command talks to one server only.
     pub fn invoke_component(
         &self,
         capability: &str,
@@ -153,7 +148,6 @@ impl Host {
         }
     }
 
-    /// `mail` on the built component.
     pub fn built(&self, who: (&str, &str), words: &[&str]) -> Printed {
         let (capability, input) = match parse(words, false) {
             Ok(proposed) => proposed,
@@ -165,7 +159,6 @@ impl Host {
         printed
     }
 
-    /// `mail` without the component, for the failures of a host that the harness can't replay.
     pub fn native(&self, who: (&str, &str), words: &[&str]) -> Printed {
         match parse(words, false) {
             Ok((capability, input)) => self.invoke(who, &capability, &input).0,

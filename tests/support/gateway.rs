@@ -1,6 +1,3 @@
-//! A stand-in for the gateway's mail routes, as its OpenAPI document gives them, and for the
-//! broker's decision in front of them.
-
 use std::collections::BTreeMap;
 
 use dekopon_provider_sdk::provider::{HttpError, HttpErrorCode, Request, Response};
@@ -21,20 +18,14 @@ struct Mail {
     read: bool,
 }
 
-/// What a policy sees of a request: the capability, then the request.
 type Policy = fn(&str, &Request) -> bool;
 
 pub struct Gateway {
-    /// The mailboxes somebody reads, with what each agent is for.
     pub readers: Vec<(Address, Option<&'static str>)>,
     pub allows: Policy,
-    /// Loses the answer, after the work is done.
     pub loses: Option<HttpErrorCode>,
-    /// Fails before the work is done.
     pub fails: Option<HttpErrorCode>,
-    /// Answers in the gateway's place, after the work is done.
     pub instead: Option<(u16, &'static str)>,
-    /// Every request that arrived, and every one `who` asked about, in order.
     pub sent: Vec<Request>,
     pub asked: Vec<(String, Request)>,
     mail: Vec<Mail>,
@@ -88,7 +79,7 @@ fn json(value: &Value) -> Response {
     text(200, value.to_string())
 }
 
-/// The broker signs a request other than a GET only if its body is a JSON object and says so.
+// The broker signs a request other than a GET only if its body is a JSON object and says so.
 fn signable(request: &Request) -> bool {
     let types: Vec<_> = request
         .headers
