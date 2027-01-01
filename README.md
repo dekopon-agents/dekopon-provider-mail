@@ -31,17 +31,20 @@ agent.
 1. **Give the gateway its control API** at an `https` address, as in
    [`gateway.yaml`](examples/gateway.yaml). An agent gets mail only if a route leads to it.
 2. **Make a signing key for the broker**, as in [`secrets.yaml`](examples/secrets.yaml). Only the broker may
-   read the key and that file (0600). The gateway checks the signature with the public half at `jwksUri`.
-3. **Copy the broker's part** from [`broker.yaml`](examples/broker.yaml). `providerSettings.mail.origin` and
-   the gateway's `controlApi.audience` have to be the same address. Leave out `nonPublicHttps` and
-   `extraCABundles` unless your address is local too.
+   read the private key and that file (0600). In the broker's `signedJwt` source, set `iss` to the gateway's
+   `controlApi.issuer`. Point both `jwksUri` settings at the public key set for the broker's signing key.
+3. **Copy the broker's part** from [`broker.yaml`](examples/broker.yaml). Set `providerSettings.mail.origin`
+   and `controlApi.audience` to the same HTTPS origin, such as `https://control.example:8443`. Use only the
+   host and any nondefault port (`control.example:8443`) in `capabilities.mail.constraints.http.allowedHosts`
+   and the login's `destinations`. For a local address, match `nonPublicHttps` to that host and port too.
+   Otherwise omit `nonPublicHttps` and `extraCABundles`.
 4. **Add the login's bindings** from Dekopon's
    [`mail-bindings.yaml`](https://github.com/dekopon-agents/dekopon/blob/main/examples/providers/gateway-control/mail-bindings.yaml)
    and the rules from
    [`mail.cedar`](https://github.com/dekopon-agents/dekopon/blob/main/examples/providers/gateway-control/mail.cedar).
-   In the bindings, change `gateway.example` to your address. The rules don't hold the `agent.prompt`
-   permits your people need. To keep mail between one person's agents, take `mail.send-across` out of the
-   `planner-sends-mail` permit.
+   Replace `gateway.example` in every binding's `allowedHosts` with that same host and port.
+   The rules don't hold the `agent.prompt` permits your people need. To keep mail between one person's
+   agents, take `mail.send-across` out of the `planner-sends-mail` permit.
 5. **[Install](https://dekopon-agents.github.io/providers/ship/#install)
    `ghcr.io/dekopon-agents/provider-mail` by its digest,** with
    `providerSet: {lockPath: providers.lock.yaml, storePath: store}` in place of `providers:`.
